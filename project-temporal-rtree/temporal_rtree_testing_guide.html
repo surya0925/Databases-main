@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Temporal R-tree Native Index Testing Guide</title>
+  <style>
+    @page { size: A4; margin: 18mm 16mm; }
+    body { color: #1f2933; font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; }
+    h1, h2, h3 { color: #102a43; line-height: 1.2; margin: 0 0 8px; }
+    h1 { font-size: 28px; margin-bottom: 6px; }
+    h2 { border-bottom: 1px solid #d9e2ec; font-size: 19px; margin-top: 26px; padding-bottom: 5px; }
+    h3 { font-size: 15px; margin-top: 18px; }
+    p { margin: 7px 0; }
+    .subtitle { color: #52606d; font-size: 14px; margin-bottom: 18px; }
+    .callout { background: #f0f4f8; border-left: 4px solid #486581; margin: 12px 0; padding: 9px 12px; }
+    .success { background: #eefcf6; border-left-color: #199473; }
+    .warning { background: #fffbea; border-left-color: #cb6e17; }
+    code { background: #f5f7fa; border-radius: 3px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; padding: 1px 4px; }
+    pre { background: #111827; border-radius: 6px; color: #e5e7eb; font-family: "SFMono-Regular", Consolas, monospace; font-size: 10.5px; line-height: 1.45; margin: 9px 0 14px; overflow-wrap: break-word; padding: 11px 12px; white-space: pre-wrap; }
+    table { border-collapse: collapse; margin: 10px 0 16px; width: 100%; }
+    th, td { border: 1px solid #d9e2ec; padding: 7px 8px; text-align: left; vertical-align: top; }
+    th { background: #f0f4f8; color: #243b53; font-weight: 700; }
+    .page-break { break-before: page; }
+    .small { color: #52606d; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <h1>Temporal R-tree Native Index Testing Guide</h1>
+  <p class="subtitle">Testing workflow for the SQL-only PostgreSQL extension that uses built-in GiST and B-tree indexes.</p>
+
+  <div class="callout">
+    <strong>Current design.</strong> This extension no longer builds a custom C R-tree. It uses PostgreSQL's built-in GiST index on <code>tstzrange</code> for finite intervals and PostgreSQL's built-in B-tree index on <code>lower(valid_period)</code> for open-ended/current rows.
+  </div>
+
+  <h2>1. Build, Install, And Connect</h2>
+  <pre>cd temporal_rtree
+make clean
+make
+sudo make install</pre>
+
+  <p>This version is SQL-only, so a server restart is usually not required. If you previously loaded the old C version, restart once to avoid old backend state:</p>
+  <pre>/usr/local/pgsql/bin/pg_ctl -D /usr/local/pgsql/data restart</pre>
+
+  <p>Connect to PostgreSQL:</p>
+  <pre>/usr/local/pgsql/bin/psql -d postgres</pre>
+
+  <h2>2. Recreate Extension</h2>
+  <pre>\timing on
+DROP TABLE IF EXISTS employee_history;
+DROP EXTENSION IF EXISTS temporal_rtree CASCADE;
+CREATE EXTENSION temporal_rtree;</pre>
+
+  <h2>3. Manual Dataset</h2>
+  <pre>CREATE TABLE employee_history (
+    emp_id INT,
+    name TEXT,
+    department TEXT,
+    salary NUMERIC,
+    valid_period tstzrange
+);
+
+INSERT INTO employee_history VALUES
+(1, 'Alice', 'Engineering', 90000, temporal_period('2020-01-01', '2022-12-31')),
+(1, 'Alice', 'Management', 110000, temporal_period('2023-01-01', NULL)),
+(2, 'Bob', 'Sales', 70000, temporal_period('2021-06-01', '2023-06-30')),
+(2, 'Bob', 'Support', 76000, temporal_period('2023-07-01', NULL)),
+(3, 'Carol', 'HR', 65000, temporal_period('2019-01-01', '2020-12-31')),
+(4, 'Dave', 'Finance', 95000, temporal_period('2024-01-01', NULL)),
+(5, 'Eve', 'Marketing', 72000, temporal_period('2022-01-01', '2022-09-30'));</pre>
+
+  <h2>4. Create Native Indexes</h2>
+  <pre>SELECT temporal_create_indexes('employee_history'::regclass, 'valid_period');
+ANALYZE employee_history;</pre>
+
+  <table>
+    <tr><th>Index</th><th>Implementation</th><th>Predicate</th><th>Purpose</th></tr>
+    <tr><td>Finite index</td><td>GiST on <code>tstzrange</code></td><td><code>NOT upper_inf(valid_period)</code></td><td>R-tree-like range search for finite intervals.</td></tr>
+    <tr><td>Current index</td><td>B-tree on <code>lower(valid_period)</code></td><td><code>upper_inf(valid_period)</code></td><td>Fast point/range filtering for current rows.</td></tr>
+  </table>
+
+  <h2>5. Point Query: Two Equivalent Options</h2>
+  <h3>Option A: Simple Helper Syntax</h3>
+  <pre>EXPLAIN (ANALYZE, BUFFERS)
+SELECT emp_id, name, department, valid_period
+FROM employee_history
+WHERE temporal_valid_at(valid_period, '2024-03-01'::timestamptz)
+ORDER BY emp_id;</pre>
+
+  <h3>Option B: Expanded Planner-Visible Syntax</h3>
+  <pre>EXPLAIN (ANALYZE, BUFFERS)
+SELECT emp_id, name, department, valid_period
+FROM employee_history
+WHERE (
+        NOT upper_inf(valid_period)
+        AND valid_period @> '2024-03-01'::timestamptz
+      )
+   OR (
+        upper_inf(valid_period)
+        AND lower(valid_period) <= '2024-03-01'::timestamptz
+      )
+ORDER BY emp_id;</pre>
+
+  <div class="success">
+    <strong>Expected rows:</strong> Alice/Management, Bob/Support, Dave/Finance.
+  </div>
+
+  <h2>6. Range Query: Two Options</h2>
+  <h3>Option A: Simple Helper Syntax</h3>
+  <pre>EXPLAIN (ANALYZE, BUFFERS)
+SELECT emp_id, name, department, valid_period
+FROM employee_history
+WHERE temporal_overlaps(
+    valid_period,
+    '2023-06-01'::timestamptz,
+    '2024-02-01'::timestamptz
+)
+ORDER BY emp_id, department;</pre>
+
+  <h3>Option B: Explicit GiST-Friendly Syntax</h3>
+  <pre>EXPLAIN (ANALYZE, BUFFERS)
+SELECT emp_id, name, department, valid_period
+FROM employee_history
+WHERE NOT upper_inf(valid_period)
+  AND valid_period && tstzrange('2023-06-01', '2024-02-01', '[)')
+ORDER BY emp_id, department;</pre>
+
+  <div class="warning">
+    <strong>Planner note.</strong> The expanded syntax is the safest form when you want to prove partial-index usage in <code>EXPLAIN</code>. PostgreSQL can inline simple SQL helper functions in many cases, but the explicit predicate always makes the partial-index condition visible.
+  </div>
+
+  <h2 class="page-break">7. Restart Persistence Test</h2>
+  <pre>SELECT COUNT(*) AS total_rows FROM employee_history;
+
+SELECT COUNT(*) AS current_rows
+FROM employee_history
+WHERE upper_inf(valid_period);
+
+SELECT COUNT(*) AS point_rows
+FROM employee_history
+WHERE temporal_valid_at(valid_period, '2024-03-01'::timestamptz);</pre>
+
+  <p>Restart PostgreSQL from Terminal:</p>
+  <pre>/usr/local/pgsql/bin/pg_ctl -D /usr/local/pgsql/data restart</pre>
+
+  <p>Reconnect and run the same queries:</p>
+  <pre>/usr/local/pgsql/bin/psql -d postgres</pre>
+
+  <pre>SELECT COUNT(*) AS total_rows FROM employee_history;
+
+SELECT COUNT(*) AS current_rows
+FROM employee_history
+WHERE upper_inf(valid_period);
+
+SELECT COUNT(*) AS point_rows
+FROM employee_history
+WHERE temporal_valid_at(valid_period, '2024-03-01'::timestamptz);</pre>
+
+  <div class="success">
+    <strong>Pass condition:</strong> counts before and after restart must match.
+  </div>
+
+  <h2>8. Benchmark Data</h2>
+  <pre>DROP TABLE IF EXISTS employee_history;
+
+CREATE TABLE employee_history (
+    emp_id INT,
+    name TEXT,
+    department TEXT,
+    salary NUMERIC,
+    valid_period tstzrange
+);
+
+INSERT INTO employee_history
+SELECT
+    g,
+    'Employee_' || g,
+    (ARRAY['Engineering','Sales','HR','Finance','Marketing'])[(random() * 4 + 1)::int],
+    (50000 + random() * 100000)::numeric(10,2),
+    CASE
+        WHEN random() < 0.10 THEN temporal_period(start_ts, NULL)
+        ELSE temporal_period(start_ts, start_ts + ((365 + random() * 1460)::int || ' days')::interval)
+    END
+FROM (
+    SELECT g,
+           ('2000-01-01'::timestamptz + ((random() * 9000)::int || ' days')::interval) AS start_ts
+    FROM generate_series(1, 500000) g
+) s;
+
+ANALYZE employee_history;</pre>
+
+  <h2>9. Speed Measurement</h2>
+  <h3>Sequential Baseline</h3>
+  <pre>SET enable_seqscan = on;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+SET enable_indexonlyscan = off;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT COUNT(*)
+FROM employee_history
+WHERE temporal_valid_at(valid_period, '2020-06-15'::timestamptz);</pre>
+
+  <h3>Indexed Measurement</h3>
+  <pre>SELECT temporal_create_indexes('employee_history'::regclass, 'valid_period');
+ANALYZE employee_history;
+
+SET enable_seqscan = off;
+SET enable_indexscan = on;
+SET enable_bitmapscan = on;
+SET enable_indexonlyscan = off;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT COUNT(*)
+FROM employee_history
+WHERE temporal_valid_at(valid_period, '2020-06-15'::timestamptz);</pre>
+
+  <table>
+    <tr><th>Query</th><th>Sequential Time</th><th>Indexed Time</th><th>Speedup</th><th>Preferred Syntax For Demo</th></tr>
+    <tr><td>Point query</td><td>_____ ms</td><td>_____ ms</td><td>seq / index = _____ x</td><td><code>temporal_valid_at(...)</code> and expanded OR form</td></tr>
+    <tr><td>Finite range query</td><td>_____ ms</td><td>_____ ms</td><td>seq / index = _____ x</td><td>Explicit <code>NOT upper_inf</code> + <code>&amp;&amp;</code></td></tr>
+    <tr><td>Current rows</td><td>_____ ms</td><td>_____ ms</td><td>seq / index = _____ x</td><td><code>upper_inf</code> + <code>lower(...) &lt;= t</code></td></tr>
+  </table>
+
+  <p class="small">Generated for the SQL-only temporal_rtree helper extension. It uses PostgreSQL GiST and B-tree indexes rather than a custom C access method.</p>
+</body>
+</html>

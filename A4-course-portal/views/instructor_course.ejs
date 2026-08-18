@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Course Details</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body class="container">
+  <div class="header">
+    <h1>Manage Course</h1>
+    <div class="header-actions">
+      <a class="button button-danger" href="/instructor/dashboard">Back to Dashboard</a>
+      <a class="button button-danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+  <hr>
+
+  <% if (regStatusMsg) { %>
+    <div class="alert <%= regStatusType === 'success' ? 'alert-success' : 'alert-error' %>">
+      <%= regStatusMsg %>
+    </div>
+  <% } %>
+
+  <!-- TODO: Add Student Form -->
+  <!-- Input: Student Username -->
+  <!-- Action: /instructor/add-student -->
+  <h3>Add Student</h3>
+  <form action="/instructor/add-student" method="post">
+    <label>Student Username:</label>
+    <input type="text" name="username" required>
+
+    <input type="hidden" name="course_id" value="<%= courseId %>">
+
+    <button type="submit">Add Student</button>
+  </form>
+
+  <!-- TODO: List Enrolled Students -->
+  <!-- Show: Student ID, Name -->
+  <!-- Action: Remove Button -->
+  <h3>Enrolled Students</h3>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Student Id</th>
+        <th>Username</th>
+        <th>Full Name</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (students.length===0) { %>
+      <tr>
+        <td colspan="4">Dude..... attract atleast one student</td>
+      </tr>
+      <% } else { %>
+      <% students.forEach(student=> { %>
+      <tr>
+        <td>
+          <%= student.student_id %>
+        </td>
+        <td>
+          <%= student.username %>
+        </td>
+        <td>
+          <%= student.full_name %>
+        </td>
+        <td>
+          <form action="/instructor/remove-student" method="post">
+            <input type="hidden" name="student_id" value="<%= student.student_id %>">
+            <input type="hidden" name="course_id" value="<%= student.course_id %>">
+            <button type="submit">Remove</button>
+          </form>
+        </td>
+      </tr>
+      <% }) %>
+      <% } %>
+    </tbody>
+  </table>
+</body>
+
+</html>

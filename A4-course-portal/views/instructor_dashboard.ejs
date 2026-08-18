@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Instructor Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body class="container">
+  <div class="header">
+    <h1>Instructor Dashboard</h1>
+    <div class="header-actions">
+      <a class="button button-danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+    <hr>
+
+    <!-- TODO: Display Courses Taught by Instructor -->
+    <!-- Link to Course Details page (/instructor/course/:id) -->
+
+    <h2>My Courses</h2>
+
+    <table>
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th>Name</th>
+        <th>Credits</th>
+        <th>Slot</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (courses.length===0) { %>
+      <tr>
+        <td colspan="5">Dude..... atleast teach one course</td>
+      </tr>
+      <% } else { %>
+      <% courses.forEach(course=> { %>
+      <tr>
+        <td>
+          <%= course.course_id %>
+        </td>
+        <td>
+          <%= course.course_name %>
+        </td>
+        <td>
+          <%= course.credits %>
+        </td>
+        <td>
+          <%= course.slot %>
+        </td>
+        <td>
+          <form action="/instructor/course/<%= course.course_id %>" method="get">
+            <input type="hidden" name="course_id" value="<%= course.course_id %>">
+            <button type="submit">Manage Students</button>
+          </form>
+        </td>
+      </tr>
+      <% }) %>
+      <% } %>
+    </tbody>
+  </table>
+</body>
+
+</html>

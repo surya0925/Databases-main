@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Student Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body class="container">
+
+  <div class="header">
+    <h1>Student Dashboard</h1>
+    <div class="header-actions">
+      <a class="button button-danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+  <hr>
+
+
+  <% if (regStatusMsg) { %>
+    <div class="alert <%= regStatusType === 'success' ? 'alert-success' : 'alert-error' %>">
+      <%= regStatusMsg %>
+    </div>
+  <% } %>
+
+<h4>Credits: <%=creditsRegistered%>/24</h4>
+
+  <!-- TODO: Display Registered Courses -->
+  <!-- Show: Course ID, Name, Credits, Slot -->
+  <!-- Action: Drop Button -->
+  <h2>My Registered Courses</h2>
+
+
+  <table>
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th>Name</th>
+        <th>Credits</th>
+        <th>Slot</th>
+        <th>Capacity</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (registered.length===0) { %>
+      <tr>
+        <td colspan="6">Dude..... atleast register to one course</td>
+      </tr>
+      <% } else { %>
+      <% registered.forEach(course=> { %>
+      <tr>
+        <td>
+          <%= course.course_id %>
+        </td>
+        <td>
+          <%= course.course_name %>
+        </td>
+        <td>
+          <%= course.credits %>
+        </td>
+        <td>
+          <%= course.slot %>
+        </td>
+        <td>
+          <%= course.capacity %>
+        </td>
+        <td>
+          <form action="/student/drop" method="post">
+            <input type="hidden" name="course_id" value="<%= course.course_id %>">
+            <button type="submit">Drop</button>
+          </form>
+        </td>
+      </tr>
+      <% }) %>
+      <% } %>
+    </tbody>
+  </table>
+
+  <!-- TODO: Display Available Courses -->
+  <!-- Show: Course ID, Name, Credits, Slot, Capacity -->
+  <!-- Action: Register Button -->
+
+  <h2>Available Courses</h2>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th>Name</th>
+        <th>Credits</th>
+        <th>Slot</th>
+        <th>Capacity</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (available.length===0) { %>
+      <tr>
+        <td colspan="6">No courses found</td>
+      </tr>
+      <% } else { %>
+      <% available.forEach(course=> { %>
+      <tr>
+        <td>
+          <%= course.course_id %>
+        </td>
+        <td>
+          <%= course.course_name %>
+        </td>
+        <td>
+          <%= course.credits %>
+        </td>
+        <td>
+          <%= course.slot %>
+        </td>
+        <td>
+          <%= course.capacity %>
+        </td>
+        <td>
+          <form action="/student/register" method="post">
+            <input type="hidden" name="course_id" value="<%= course.course_id %>">
+            <button type="submit">Register</button>
+          </form>
+        </td>
+      </tr>
+      <% }) %>
+      <% } %>
+    </tbody>
+  </table>
+
+</body>
+
+</html>

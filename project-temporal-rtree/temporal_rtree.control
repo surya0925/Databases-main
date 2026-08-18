@@ -1,0 +1,7 @@
+# temporal_rtree.control
+#
+# PostgreSQL extension control file.  CREATE EXTENSION reads this metadata to
+# locate the versioned SQL installation script.
+comment         = 'PostgreSQL-native temporal indexing helpers using GiST and B-tree'
+default_version = '1.0'
+relocatable     = true
